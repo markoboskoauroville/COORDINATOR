@@ -45,7 +45,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
     private static let muted = NSColor(red: 0xa5 / 255, green: 0x99 / 255, blue: 0x8a / 255, alpha: 1)   // --mu
     private static let green = NSColor(red: 0x33 / 255, green: 0xd1 / 255, blue: 0x7a / 255, alpha: 1)   // --on
 
-    private static var script: String {
+    static var script: String {
         NSHomeDirectory() + "/Developer/claude-code/tools/coord.py"
     }
 

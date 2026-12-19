@@ -1,12 +1,14 @@
 // Coordinator (Mantra): its own menu-bar app. The copper hexagon in the menu bar says the coordination engine is alive;
 // a click opens the Coordinator window (what `coord` prints, and three buttons). Starts with the Mac (login item).
 // Marko, 19.12.2026: "I want to see its icon in the menu bar when it's running ... run this app with system automatically.
-// Plus give it Honeycomb design." v1: the icon, the window, the login item. v2: typing into iTerm in process + local API.
+// Plus give it Honeycomb design." v1: the icon, the window, the login item. v2: the hand: typing into iTerm in process
+// (ITerm.swift: text, 0.6 s, Return as its own write, one typist per tab), clear-and-run with the check that the turn started,
+// and the local API on 127.0.0.1:8872 (Api.swift) that claude-code/tools/other_sessions.py calls first.
 // No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
 import AppKit
 import ServiceManagement
 
-let VERSION = 1
+let VERSION = 2
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -67,6 +69,7 @@ struct Main {
     static func main() {
         let a = CommandLine.arguments
         if a.count > 1, a[1] == "version" { print("v\(VERSION)"); exit(0) }
+        if a.count > 1, a[1] == "--open" { UserDefaults.standard.set(true, forKey: "openWindowAtStart") }
         let app = NSApplication.shared
         let d = AppDelegate()
         app.delegate = d
@@ -101,13 +104,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let a = self?.alive ?? false
             return HoverCard.Content(name: APP_NAME, what: "The hand and the window of the queue: tabs, steps, decisions. Click: the menu.",
                                      state: a ? "ENGINE RUNNING" : "ENGINE STOPPED", stateColor: a ? Look.green : .white,
-                                     lines: ["Starts with the Mac: " + (Login.on ? "on" : "off"), "v\(VERSION)"])
+                                     lines: ["Starts with the Mac: " + (Login.on ? "on" : "off") + " · API 127.0.0.1:\(Api.port) · v\(VERSION)"]
+                                        + Activity.shared.lines.prefix(3))
         }
         Login.firstStart()
+        Api.shared.start()
         CoordinatorWindow.shared.pauseAll = { Self.claudectl(["pause", "--clean"]) }
         check()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
         Updater.checkAtStart()
+        if UserDefaults.standard.bool(forKey: "openWindowAtStart") {
+            UserDefaults.standard.removeObject(forKey: "openWindowAtStart")
+            CoordinatorWindow.shared.show()
+        }
+    }
+
+    /// Another copy was asked to open (Claude Control's menu line runs `open -a Coordinator (Mantra)`): show the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        CoordinatorWindow.shared.show()
+        return false
     }
 
     /// The engine is alive when the watchdog loop (smartzone_autoopener.py) runs.
@@ -137,6 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(m, "Open Coordinator…", #selector(open), key: "o")
         let li = add(m, "Start with the Mac", #selector(toggleLogin))
         li.state = Login.on ? .on : .off
+        add(m, "API: 127.0.0.1:\(Api.port)  (type, clear-and-run, state)", nil)
+        if !Activity.shared.lines.isEmpty {
+            m.addItem(.separator())
+            add(m, "WHAT THE HAND DID", nil)
+            for l in Activity.shared.lines.prefix(5) { add(m, String(l.prefix(110)), nil) }
+        }
         m.addItem(.separator())
         add(m, "Check for update", #selector(update))
         add(m, "About: \(APP_NAME) v\(VERSION)", nil)
@@ -173,10 +194,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + NSHomeDirectory() + "/.local/bin"
         p.environment = env
         do { try p.run() } catch { return (-1, "") }
+        var data = Data()
+        let got = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async { data = out.fileHandleForReading.readDataToEndOfFile(); got.signal() }   // a full pipe never blocks the child
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning && Date() < deadline { usleep(50_000) }
-        if p.isRunning { p.terminate(); return (-2, "") }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+        if p.isRunning { p.terminate(); _ = got.wait(timeout: .now() + 2); return (-2, "") }
+        _ = got.wait(timeout: .now() + 5)
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 }
