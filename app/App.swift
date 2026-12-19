@@ -1,0 +1,182 @@
+// Coordinator (Mantra): its own menu-bar app. The copper hexagon in the menu bar says the coordination engine is alive;
+// a click opens the Coordinator window (what `coord` prints, and three buttons). Starts with the Mac (login item).
+// Marko, 19.12.2026: "I want to see its icon in the menu bar when it's running ... run this app with system automatically.
+// Plus give it Honeycomb design." v1: the icon, the window, the login item. v2: typing into iTerm in process + local API.
+// No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
+import AppKit
+import ServiceManagement
+
+let VERSION = 1
+let APP_NAME = "Coordinator (Mantra)"
+
+enum Look {
+    static let bg = NSColor(red: 0x17 / 255, green: 0x14 / 255, blue: 0x11 / 255, alpha: 1)       // --bg #171411
+    static let ink = NSColor(red: 0xf3 / 255, green: 0xec / 255, blue: 0xdf / 255, alpha: 1)      // --ink
+    static let copper = NSColor(red: 0xe9 / 255, green: 0x85 / 255, blue: 0x3b / 255, alpha: 1)   // --ac
+    static let muted = NSColor(red: 0xa5 / 255, green: 0x99 / 255, blue: 0x8a / 255, alpha: 1)    // --mu
+    static let green = NSColor(red: 0x33 / 255, green: 0xd1 / 255, blue: 0x7a / 255, alpha: 1)    // on is green
+    static let raised = NSColor(red: 0x28 / 255, green: 0x22 / 255, blue: 0x1c / 255, alpha: 1)   // --rs
+
+    static func hexagon(_ c: NSPoint, _ r: CGFloat) -> NSBezierPath {
+        let p = NSBezierPath()
+        for i in 0..<6 {
+            let a = (CGFloat(i) * 60 + 30) * .pi / 180
+            let q = NSPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
+            if i == 0 { p.move(to: q) } else { p.line(to: q) }
+        }
+        p.close()
+        return p
+    }
+
+    /// The menu-bar mark: a hexagon with a dot. Copper when the engine is alive, grey when it is not.
+    static func glyph(alive: Bool) -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let col = alive ? copper : NSColor(white: 0.62, alpha: 1)
+            let h = hexagon(NSPoint(x: 9, y: 9), 7.6)
+            h.lineWidth = 1.8
+            col.setStroke(); h.stroke()
+            col.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 9 - 2.6, y: 9 - 2.6, width: 5.2, height: 5.2)).fill()
+            return true
+        }
+        img.isTemplate = false
+        return img
+    }
+}
+
+enum Login {
+    static var on: Bool { SMAppService.mainApp.status == .enabled }
+    @discardableResult static func set(_ want: Bool) -> String? {
+        do {
+            if want { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            return nil
+        } catch { NSLog("[Coordinator] login item: %@", error.localizedDescription); return error.localizedDescription }
+    }
+    /// At the first start the login item is switched on; after that only the switch changes it.
+    static func firstStart() {
+        let k = "loginItemAskedOnce"
+        if !UserDefaults.standard.bool(forKey: k) {
+            UserDefaults.standard.set(true, forKey: k)
+            if !on { set(true) }
+        }
+    }
+}
+
+@main
+struct Main {
+    static func main() {
+        let a = CommandLine.arguments
+        if a.count > 1, a[1] == "version" { print("v\(VERSION)"); exit(0) }
+        let app = NSApplication.shared
+        let d = AppDelegate()
+        app.delegate = d
+        app.setActivationPolicy(.accessory)          // menu bar only, no Dock icon
+        app.run()
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var item: NSStatusItem!
+    private var timer: Timer?
+    private var alive = false
+    private var aliveKnown = false
+    private var visObs: NSKeyValueObservation?
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        let key = "NSStatusItem Preferred Position CoordinatorBar"
+        if UserDefaults.standard.object(forKey: key) == nil { UserDefaults.standard.set(3, forKey: key) }
+        UserDefaults.standard.set(true, forKey: "NSStatusItem Visible CoordinatorBar")
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.autosaveName = "CoordinatorBar"
+        item.isVisible = true
+        visObs = item.observe(\.isVisible, options: [.new]) { i, _ in if !i.isVisible { DispatchQueue.main.async { i.isVisible = true } } }
+        if let b = item.button {
+            b.image = Look.glyph(alive: false)
+            b.setAccessibilityLabel(APP_NAME)
+            b.target = self
+            b.action = #selector(clicked(_:))
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
+        HoverCard.attach(to: item) { [weak self] in
+            let a = self?.alive ?? false
+            return HoverCard.Content(name: APP_NAME, what: "The hand and the window of the queue: tabs, steps, decisions. Click: the menu.",
+                                     state: a ? "ENGINE RUNNING" : "ENGINE STOPPED", stateColor: a ? Look.green : .white,
+                                     lines: ["Starts with the Mac: " + (Login.on ? "on" : "off"), "v\(VERSION)"])
+        }
+        Login.firstStart()
+        CoordinatorWindow.shared.pauseAll = { Self.claudectl(["pause", "--clean"]) }
+        check()
+        timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
+        Updater.checkAtStart()
+    }
+
+    /// The engine is alive when the watchdog loop (smartzone_autoopener.py) runs.
+    private func check() {
+        DispatchQueue.global(qos: .utility).async {
+            let (rc, _) = Self.sh("/usr/bin/pgrep", ["-f", "tools/smartzone_autoopener.py$"])
+            let a = rc == 0
+            DispatchQueue.main.async {
+                if a != self.alive || !self.aliveKnown {
+                    self.alive = a; self.aliveKnown = true
+                    self.item.button?.image = Look.glyph(alive: a)
+                    self.item.button?.toolTip = "\(APP_NAME): engine " + (a ? "running" : "stopped")
+                }
+            }
+        }
+    }
+
+    @objc func clicked(_ s: NSStatusBarButton) {
+        let m = NSMenu()
+        m.autoenablesItems = false
+        let head = NSMenuItem(title: alive ? "Engine running" : "Engine stopped", action: nil, keyEquivalent: "")
+        head.isEnabled = false
+        head.attributedTitle = NSAttributedString(string: head.title, attributes: [
+            .foregroundColor: alive ? Look.green : NSColor.secondaryLabelColor, .font: NSFont.boldSystemFont(ofSize: 13)])
+        m.addItem(head)
+        m.addItem(.separator())
+        add(m, "Open Coordinator…", #selector(open), key: "o")
+        let li = add(m, "Start with the Mac", #selector(toggleLogin))
+        li.state = Login.on ? .on : .off
+        m.addItem(.separator())
+        add(m, "Check for update", #selector(update))
+        add(m, "About: \(APP_NAME) v\(VERSION)", nil)
+        m.addItem(.separator())
+        add(m, "Quit", #selector(quit), key: "q")
+        item.menu = m
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    @discardableResult
+    private func add(_ m: NSMenu, _ t: String, _ sel: Selector?, key: String = "") -> NSMenuItem {
+        let i = NSMenuItem(title: t, action: sel, keyEquivalent: key)
+        i.target = self; i.isEnabled = sel != nil
+        m.addItem(i)
+        return i
+    }
+
+    @objc func open() { CoordinatorWindow.shared.show() }
+    @objc func toggleLogin() { Login.set(!Login.on); CoordinatorWindow.shared.refreshLogin() }
+    @objc func update() { Updater.checkAtStart(delay: 0, manual: true) }
+    @objc func quit() { NSApp.terminate(nil) }
+
+    static func claudectl(_ args: [String]) {
+        DispatchQueue.global().async { _ = sh(NSHomeDirectory() + "/.local/bin/claudectl", args, timeout: 30) }
+    }
+
+    @discardableResult
+    static func sh(_ exe: String, _ args: [String], timeout: Double = 8) -> (Int32, String) {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: exe); p.arguments = args
+        p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + NSHomeDirectory() + "/.local/bin"
+        p.environment = env
+        do { try p.run() } catch { return (-1, "") }
+        let deadline = Date().addingTimeInterval(timeout)
+        while p.isRunning && Date() < deadline { usleep(50_000) }
+        if p.isRunning { p.terminate(); return (-2, "") }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+}
