@@ -8,7 +8,7 @@
 import AppKit
 import ServiceManagement
 
-let VERSION = 2
+let VERSION = 3
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -150,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         m.addItem(head)
         m.addItem(.separator())
         add(m, "Open Coordinator…", #selector(open), key: "o")
+        add(m, "Running sessions", #selector(runningSessions), key: "r")
         let li = add(m, "Start with the Mac", #selector(toggleLogin))
         li.state = Login.on ? .on : .off
         add(m, "API: 127.0.0.1:\(Api.port)  (type, clear-and-run, state)", nil)
@@ -177,6 +178,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func open() { CoordinatorWindow.shared.show() }
+    /// Marko, 19.12.2026: "if I by mistake close my Claude running sessions website ... there should be menu item called
+    /// running sessions and then it will start my claude-web and open the webpage."  The viewer's own command does both:
+    /// it starts the server when it is down and shows the page (through a login shell: its python lives in pyenv).
+    /// When it did not show the page itself (~/.claude-web/no-open, or no answer), the page is opened here.
+    @objc func runningSessions() {
+        Activity.shared.add("Running sessions: the viewer started, the page opened")
+        DispatchQueue.global().async {
+            let r = AppDelegate.sh("/bin/zsh", ["-lic", "claude-web 2>&1"], timeout: 30)
+            let shown = r.0 == 0 && r.1.contains("claude-web: http") && !r.1.contains("browser not opened")
+            if !shown {
+                DispatchQueue.main.async { NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8973/")!) }
+            }
+        }
+    }
+
     @objc func toggleLogin() { Login.set(!Login.on); CoordinatorWindow.shared.refreshLogin() }
     @objc func update() { Updater.checkAtStart(delay: 0, manual: true) }
     @objc func quit() { NSApp.terminate(nil) }
