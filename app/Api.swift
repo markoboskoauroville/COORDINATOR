@@ -9,6 +9,11 @@
 //   POST /delivery/start  {"title": "...", "steps": "a|b|c", "who": "tab name", "pid": 123}
 //   POST /delivery/close  {"id": "..."}   hide the tab (the worker goes on)     POST /delivery/open {"id": "..."}
 //   POST /board                           open the board window (starts the server when it is down)
+//   v6, Claude Control moved in (Core.swift + Registry.swift), target = pid or name as claudectl takes it:
+//   GET  /sessions                        Claude Control's `list --json`
+//   POST /pause   {"target": "123", "clean": false, "by": "marko"}   no target = every session
+//   POST /resume  {"target": "123"}       no target = every session (and the tools)
+//   POST /reopen  {"target": "all"}       RESUME SESSIONS: each kept session in a new iTerm tab
 import Foundation
 import Network
 
@@ -134,11 +139,25 @@ final class Api {
             guard let id = r.json["id"] as? String, !id.isEmpty else { return (400, ["ok": false, "error": "id needed"]) }
             let (rc, out) = Api.delivery([r.path == "/delivery/close" ? "close" : "open", id])
             return (rc == 0 ? 200 : 400, ["ok": rc == 0, "result": out.trimmingCharacters(in: .whitespacesAndNewlines)])
+        case ("GET", "/sessions"):
+            if let j = try? JSONSerialization.jsonObject(with: Data(Core.listJSON().utf8)) { return (200, j) }
+            return (400, ["ok": false, "error": "ps did not answer"])
+        case ("POST", "/pause"), ("POST", "/resume"), ("POST", "/reopen"):
+            let t: String? = (r.json["target"] as? String) ?? (r.json["pid"] as? Int).map { String($0) }
+            let res: (Bool, String)
+            switch r.path {
+            case "/pause": res = Sessions.shared.apiPause(t, clean: (r.json["clean"] as? Bool) ?? false,
+                                                          by: (r.json["by"] as? String) == "agent" ? "agent" : "marko")
+            case "/resume": res = Sessions.shared.apiResume(t)
+            default: res = Sessions.shared.apiReopen(t)
+            }
+            Log.line("\(r.path) \(t ?? "all"): \(res.1.prefix(200))")
+            return (res.0 ? 200 : 409, ["ok": res.0, "result": res.1])
         case ("POST", "/board"):
             DispatchQueue.main.async { BoardWindow.shared.show() }
             return (200, ["ok": true])
         default:
-            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run, GET /deliveries, POST /delivery/start|close|open, POST /board"])
+            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run, GET /deliveries, POST /delivery/start|close|open, POST /board, GET /sessions, POST /pause|resume|reopen"])
         }
     }
 

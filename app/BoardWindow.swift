@@ -16,7 +16,7 @@ final class BoardWindow: NSObject, NSWindowDelegate, WKNavigationDelegate {
         if win == nil { build() }
         NSApp.activate(ignoringOtherApps: true)
         win?.makeKeyAndOrderFront(nil)
-        if web?.url == nil { load() }
+        if web?.url == nil { load() } else { web?.reload() }      // v6: each show gets the page as it is now
     }
 
     private func build() {

@@ -10,7 +10,7 @@
 import AppKit
 import ServiceManagement
 
-let VERSION = 5
+let VERSION = 6
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -71,6 +71,10 @@ struct Main {
     static func main() {
         let a = CommandLine.arguments
         if a.count > 1, a[1] == "version" { print("v\(VERSION)"); exit(0) }
+        // v6: Claude Control lives here now. `Coordinator hook` = Claude Code's PreToolUse hook (the clean pause);
+        // `claudectl ...` (~/.local/bin/claudectl) runs this binary with the same words as before. No window for either.
+        if a.count > 1, a[1] == "hook" { exit(Reg.hook()) }
+        if a.count > 1, CLI.words.contains(a[1]) { exit(CLI.run(a)) }
         if a.count > 1, a[1] == "--open" { UserDefaults.standard.set(true, forKey: "openWindowAtStart") }
         let app = NSApplication.shared
         let d = AppDelegate()
@@ -108,11 +112,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return HoverCard.Content(name: APP_NAME, what: "The hand and the window of the queue: tabs, steps, decisions. Click: the menu.",
                                      state: a ? "ENGINE RUNNING" : "ENGINE STOPPED", stateColor: a ? Look.green : .white,
                                      lines: ["Starts with the Mac: " + (Login.on ? "on" : "off") + " · API 127.0.0.1:\(Api.port) · v\(VERSION)"]
-                                        + Activity.shared.lines.prefix(3))
+                                        + Sessions.shared.stateLines() + Activity.shared.lines.prefix(3))
         }
         Login.firstStart()
         Api.shared.start()
-        CoordinatorWindow.shared.pauseAll = { Self.claudectl(["pause", "--clean"]) }
+        CoordinatorWindow.shared.pauseAll = { Sessions.shared.pauseAll() }      // v6: in process, no claudectl round trip
+        Sessions.shared.start()
         check()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
         Updater.checkAtStart()
@@ -155,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         head.attributedTitle = NSAttributedString(string: head.title, attributes: [
             .foregroundColor: alive ? Look.green : NSColor.secondaryLabelColor, .font: NSFont.boldSystemFont(ofSize: 13)])
         m.addItem(head)
+        m.addItem(.separator())
+        Sessions.shared.addItems(to: m)          // v6: what Claude Control's menu had (RESUME SESSIONS, pause, resume)
         m.addItem(.separator())
         add(m, "Delivery Board (one tab per running task)", #selector(deliveryBoard), key: "d")
         add(m, "Open Coordinator…", #selector(open), key: "o")
