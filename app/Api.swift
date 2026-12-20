@@ -4,6 +4,11 @@
 //   POST /clear-and-run  {"tty": "/dev/ttys012", "prompt": "run", "clear": true}    -> {"ok": true, "steps": [...], "sid": "..."}
 //   GET  /state          what `coord --json` prints
 //   GET  /health         {"ok": true, "version": N}
+//   v5, the Delivery Board (127.0.0.1:8838), thin calls into the same `delivery` tool:
+//   GET  /deliveries                      every delivery (JSON list)
+//   POST /delivery/start  {"title": "...", "steps": "a|b|c", "who": "tab name", "pid": 123}
+//   POST /delivery/close  {"id": "..."}   hide the tab (the worker goes on)     POST /delivery/open {"id": "..."}
+//   POST /board                           open the board window (starts the server when it is down)
 import Foundation
 import Network
 
@@ -113,8 +118,33 @@ final class Api {
             let prompt = (r.json["prompt"] as? String) ?? "run"
             let res = ClearAndRun.run(tty: tty, prompt: prompt, clear: (r.json["clear"] as? Bool) ?? true)
             return (200, ["ok": res.ok, "steps": res.steps, "sid": res.newSid])
+        case ("GET", "/deliveries"):
+            let (rc, out) = Api.delivery(["list", "--json"])
+            if rc == 0, let j = try? JSONSerialization.jsonObject(with: Data(out.utf8)) { return (200, j) }
+            return (400, ["ok": false, "error": "delivery list failed (\(rc))"])
+        case ("POST", "/delivery/start"):
+            guard let title = r.json["title"] as? String, !title.isEmpty else { return (400, ["ok": false, "error": "title needed"]) }
+            var args = ["start", title]
+            if let s = r.json["steps"] as? String { args += ["--steps", s] }
+            if let w = r.json["who"] as? String { args += ["--who", w] }
+            if let p = r.json["pid"] as? Int { args += ["--pid", String(p)] }
+            let (rc, out) = Api.delivery(args)
+            return (rc == 0 ? 200 : 400, ["ok": rc == 0, "result": out.trimmingCharacters(in: .whitespacesAndNewlines)])
+        case ("POST", "/delivery/close"), ("POST", "/delivery/open"):
+            guard let id = r.json["id"] as? String, !id.isEmpty else { return (400, ["ok": false, "error": "id needed"]) }
+            let (rc, out) = Api.delivery([r.path == "/delivery/close" ? "close" : "open", id])
+            return (rc == 0 ? 200 : 400, ["ok": rc == 0, "result": out.trimmingCharacters(in: .whitespacesAndNewlines)])
+        case ("POST", "/board"):
+            DispatchQueue.main.async { BoardWindow.shared.show() }
+            return (200, ["ok": true])
         default:
-            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run"])
+            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run, GET /deliveries, POST /delivery/start|close|open, POST /board"])
         }
+    }
+
+    /// The worker tool, ~/Developer/claude-code/tools/delivery.py (DELIVERY_BOARD_PRIVATE). A delivery for a worker tab
+    /// started by 'run' is made by workq claim itself (delivery hook), so clear-and-run needs no call here.
+    static func delivery(_ args: [String]) -> (Int32, String) {
+        AppDelegate.sh("/usr/bin/env", ["python3", NSHomeDirectory() + "/Developer/claude-code/tools/delivery.py"] + args, timeout: 20)
     }
 }

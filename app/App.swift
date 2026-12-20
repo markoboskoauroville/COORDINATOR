@@ -5,12 +5,12 @@
 // (ITerm.swift: text, 0.6 s, Return as its own write, one typist per tab), clear-and-run with the check that the turn started,
 // and the local API on 127.0.0.1:8872 (Api.swift) that claude-code/tools/other_sessions.py calls first.
 // v4 (Marko 20.12.2026, queue item 186): a click on the hexagon opens the Delivery Board (127.0.0.1:8838, one tab per
-// running task, DELIVERY_BOARD_PRIVATE); right-click or Control/Option-click shows the menu (which also has 'Delivery Board').
+// running task, DELIVERY_BOARD_PRIVATE); v5: in its own bare window (BoardWindow.swift); right-click or Control/Option-click shows the menu (which also has 'Delivery Board').
 // No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
 import AppKit
 import ServiceManagement
 
-let VERSION = 4
+let VERSION = 5
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The board is served by launchd (com.mantra.delivery-board, DELIVERY_BOARD_PRIVATE/board.py) on 127.0.0.1:8838.
     @objc func deliveryBoard() {
         Activity.shared.add("Delivery Board opened")
-        NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8838/")!)
+        BoardWindow.shared.show()
     }
     /// Marko, 19.12.2026: "if I by mistake close my Claude running sessions website ... there should be menu item called
     /// running sessions and then it will start my claude-web and open the webpage."  The viewer's own command does both:

@@ -9,7 +9,7 @@ NAME="Coordinator (Mantra)"
 APP="build/$NAME.app"
 rm -rf build; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 swiftc -O -swift-version 5 -parse-as-library -o "$APP/Contents/MacOS/Coordinator" app/*.swift \
-  -framework AppKit -framework ServiceManagement
+  -framework AppKit -framework ServiceManagement -framework WebKit
 [ -x "$APP/Contents/MacOS/Coordinator" ] || { echo "the app did not build"; exit 1; }
 cat > "$APP/Contents/Info.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
