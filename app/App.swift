@@ -4,11 +4,13 @@
 // Plus give it Honeycomb design." v1: the icon, the window, the login item. v2: the hand: typing into iTerm in process
 // (ITerm.swift: text, 0.6 s, Return as its own write, one typist per tab), clear-and-run with the check that the turn started,
 // and the local API on 127.0.0.1:8872 (Api.swift) that claude-code/tools/other_sessions.py calls first.
+// v4 (Marko 20.12.2026, queue item 186): a click on the hexagon opens the Delivery Board (127.0.0.1:8838, one tab per
+// running task, DELIVERY_BOARD_PRIVATE); right-click or Control/Option-click shows the menu (which also has 'Delivery Board').
 // No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
 import AppKit
 import ServiceManagement
 
-let VERSION = 3
+let VERSION = 4
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -99,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             b.target = self
             b.action = #selector(clicked(_:))
             b.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         HoverCard.attach(to: item) { [weak self] in
             let a = self?.alive ?? false
@@ -141,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func clicked(_ s: NSStatusBarButton) {
+        if let e = NSApp.currentEvent, e.type == .leftMouseUp,
+           e.modifierFlags.intersection([.control, .option]).isEmpty {
+            deliveryBoard(); return
+        }
         let m = NSMenu()
         m.autoenablesItems = false
         let head = NSMenuItem(title: alive ? "Engine running" : "Engine stopped", action: nil, keyEquivalent: "")
@@ -149,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .foregroundColor: alive ? Look.green : NSColor.secondaryLabelColor, .font: NSFont.boldSystemFont(ofSize: 13)])
         m.addItem(head)
         m.addItem(.separator())
+        add(m, "Delivery Board (one tab per running task)", #selector(deliveryBoard), key: "d")
         add(m, "Open Coordinator…", #selector(open), key: "o")
         add(m, "Running sessions", #selector(runningSessions), key: "r")
         let li = add(m, "Start with the Mac", #selector(toggleLogin))
@@ -178,6 +186,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func open() { CoordinatorWindow.shared.show() }
+    /// The board is served by launchd (com.mantra.delivery-board, DELIVERY_BOARD_PRIVATE/board.py) on 127.0.0.1:8838.
+    @objc func deliveryBoard() {
+        Activity.shared.add("Delivery Board opened")
+        NSWorkspace.shared.open(URL(string: "http://127.0.0.1:8838/")!)
+    }
     /// Marko, 19.12.2026: "if I by mistake close my Claude running sessions website ... there should be menu item called
     /// running sessions and then it will start my claude-web and open the webpage."  The viewer's own command does both:
     /// it starts the server when it is down and shows the page (through a login shell: its python lives in pyenv).
