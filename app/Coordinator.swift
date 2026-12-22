@@ -52,6 +52,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
 
     func show() {
         if win == nil { build() }
+        if let w = win { Screens.place(w) }             // v9: the MacBook Pro screen, never the BenQ
         NSApp.activate(ignoringOtherApps: true)
         win?.makeKeyAndOrderFront(nil)
         reload()

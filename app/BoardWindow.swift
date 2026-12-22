@@ -14,6 +14,7 @@ final class BoardWindow: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func show() {
         if win == nil { build() }
+        if let w = win { Screens.place(w) }             // v9: the MacBook Pro screen, never the BenQ
         NSApp.activate(ignoringOtherApps: true)
         win?.makeKeyAndOrderFront(nil)
         if web?.url == nil { load() } else { web?.reload() }      // v6: each show gets the page as it is now
