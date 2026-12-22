@@ -6,12 +6,12 @@
 // and the local API on 127.0.0.1:8872 (Api.swift) that claude-code/tools/other_sessions.py calls first.
 // v4 (Marko 20.12.2026, queue item 186): a click on the hexagon opens the Delivery Board (127.0.0.1:8838, one tab per
 // running task, DELIVERY_BOARD_PRIVATE); v5: in its own bare window (BoardWindow.swift); right-click or Control/Option-click shows the menu (which also has 'Delivery Board').
-// v7: a row per tab (token bar, unread messages, Restart) and the record of restarts (Restarts.swift).
+// v7: a row per tab (token bar, unread messages, Restart) and the record of restarts (Restarts.swift). v8: the button goes when its worker finishes its step.
 // No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
 import AppKit
 import ServiceManagement
 
-let VERSION = 7
+let VERSION = 8
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {

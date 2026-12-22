@@ -44,13 +44,15 @@ enum RestartLog {
 final class RestartJobs {
     static let shared = RestartJobs()
     private var running: [Int: Process] = [:]
+    private var takenBack: Set<Int> = []              // the second click came before the process had started (v8)
     private let lock = NSLock()
 
     func isRunning(_ pid: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return running[pid] != nil }
 
     func cancel(_ pid: Int) {
-        lock.lock(); let p = running[pid]; lock.unlock()
-        p?.terminate()
+        lock.lock(); defer { lock.unlock() }
+        guard let p = running[pid] else { return }
+        if p.isRunning { p.terminate() } else { takenBack.insert(pid) }     // terminate() raises on a process not started
     }
 
     /// false = one is already waiting for this tab.
@@ -69,13 +71,18 @@ final class RestartJobs {
         lock.unlock()
         DispatchQueue.global(qos: .userInitiated).async {
             var line = "the restart could not start"
-            if (try? p.run()) != nil {
+            self.lock.lock()                          // started or taken back, never both
+            let back = self.takenBack.contains(pid)
+            let started = !back && (try? p.run()) != nil
+            self.lock.unlock()
+            if back { line = "restart taken back" }
+            if started {
                 let d = out.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 line = p.terminationReason == .uncaughtSignal ? "restart taken back"
                     : String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            self.lock.lock(); self.running[pid] = nil; self.lock.unlock()
+            self.lock.lock(); self.running[pid] = nil; self.takenBack.remove(pid); self.lock.unlock()
             Log.line("restart \(pid) (\(reason)): \(line)")
             DispatchQueue.main.async { done(line) }
         }
@@ -98,7 +105,10 @@ final class TabRowsView: NSView {
     func update(rows: [[String: Any]], restarts: [[String: Any]]) {
         self.rows = rows
         self.restarts = restarts
-        let pids = Set(rows.compactMap { $0["pid"] as? Int })
+        // v8: a worker that finished its step loses its button; while a restart waits it stays, to take it back
+        let pids = Set(rows.compactMap { $0["pid"] as? Int }.filter { pid in
+            RestartJobs.shared.isRunning(pid) || rows.contains { $0["pid"] as? Int == pid && ($0["restart"] as? String ?? "") != "" }
+        })
         for (pid, b) in buttons where !pids.contains(pid) { b.removeFromSuperview(); buttons[pid] = nil }
         for r in rows {
             guard let pid = r["pid"] as? Int, (r["restart"] as? String ?? "") != "" else { continue }
