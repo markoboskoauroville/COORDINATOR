@@ -31,9 +31,10 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
 
     private var win: NSWindow?
     private let text = NSTextView()
+    private let tabs = TabRowsView(frame: .zero)
     private let note = NSTextField(labelWithString: "")
     private let head = NSTextField(labelWithString: "Coordinator")
-    private let sub = NSTextField(labelWithString: "QUEUE · TABS · DECISIONS")
+    private let sub = NSTextField(labelWithString: "TABS · RESTARTS · QUEUE")
     private var login: NSButton?
     private var timer: Timer?
     private var last = ""
@@ -59,7 +60,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 600),
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 940, height: 780),
                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         w.title = "Coordinator (Mantra)"
         w.isReleasedWhenClosed = false
@@ -69,7 +70,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
         w.center()
         let content = HoneyView(frame: w.contentRect(forFrameRect: w.frame))
         w.contentView = content
-        w.minSize = NSSize(width: 760, height: 360)
+        w.minSize = NSSize(width: 820, height: 520)
 
         // the headline: thin and large; the label under it mono and wide
         head.font = NSFont.systemFont(ofSize: 30, weight: .ultraLight)
@@ -95,8 +96,21 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
         login = lb
         refreshLogin()
 
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 64, width: content.bounds.width, height: content.bounds.height - 64 - 82))
-        scroll.autoresizingMask = [.width, .height]
+        // v7: the tab rows and the restarts above (they grow with the window), the queue text below
+        let textH: CGFloat = 220
+        let top = NSScrollView(frame: NSRect(x: 0, y: 64 + textH, width: content.bounds.width, height: content.bounds.height - 64 - textH - 82))
+        top.autoresizingMask = [.width, .height]
+        top.hasVerticalScroller = true
+        top.drawsBackground = false
+        top.contentView.drawsBackground = false
+        tabs.frame = NSRect(origin: .zero, size: top.contentSize)
+        tabs.autoresizingMask = [.width]
+        tabs.say = { [weak self] s in self?.say(s); self?.reload() }
+        top.documentView = tabs
+        content.addSubview(top)
+
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 64, width: content.bounds.width, height: textH))
+        scroll.autoresizingMask = [.width]
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.contentView.drawsBackground = false
@@ -168,12 +182,15 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
     private func reload() {
         if loading { return }
         loading = true
-        run([]) { [weak self] out in
+        run(["window"]) { [weak self] out in
             guard let self = self else { return }
             self.loading = false
-            if out != self.last {                      // the scroll position stays when nothing changed
-                self.last = out
-                self.text.string = out
+            let j = (try? JSONSerialization.jsonObject(with: Data(out.utf8))) as? [String: Any]
+            if let j { self.tabs.update(rows: j["rows"] as? [[String: Any]] ?? [], restarts: j["restarts"] as? [[String: Any]] ?? []) }
+            let s = j?["text"] as? String ?? out       // no JSON: the error is shown as it came
+            if s != self.last {                        // the scroll position stays when nothing changed
+                self.last = s
+                self.text.string = s
             }
         }
     }

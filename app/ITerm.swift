@@ -146,7 +146,7 @@ final class Activity {
     func add(_ s: String) { lines = Array(([s] + lines).prefix(6)) }
 }
 
-/// /clear, wait for the new session, the prompt, Return, then make sure the turn started.
+/// Wait for an idle tab with an empty input box (v7), /clear, wait for the new session, the prompt, Return, then make sure the turn started.
 enum ClearAndRun {
     private static var running = Set<String>()
     private static let guardQ = DispatchQueue(label: "coordinator.clear-and-run")
@@ -154,8 +154,15 @@ enum ClearAndRun {
     struct Result { var ok: Bool; var steps: [String]; var newSid: String }
 
     /// Blocking; call off the main thread.
-    static func run(tty: String, prompt: String, clear: Bool = true) -> Result {
+    static func run(tty: String, prompt: String, clear: Bool = true, reason: String = "") -> Result {
         var r = Result(ok: false, steps: [], newSid: "")
+        var facts: [String: Any]?
+        let begun = Date()
+        defer {                                      // one line per restart, also when it failed
+            if let facts {
+                RestartLog.add(facts, ok: r.ok, result: r.steps.last ?? "", newSid: r.newSid, seconds: Int(Date().timeIntervalSince(begun)))
+            }
+        }
         func step(_ s: String) { r.steps.append(s); Log.line("\(tty): \(s)") }
         guard ITerm.validTTY(tty) else { step("bad tty"); return r }
         let taken: Bool = guardQ.sync { running.insert(tty).inserted }
@@ -166,6 +173,14 @@ enum ClearAndRun {
         step("session \(before.name.isEmpty ? String(before.pid) : before.name) pid \(before.pid) sid \(before.sid.prefix(8)) status \(before.status)")
         var sid = before.sid
         if clear {
+            let why = reason.isEmpty ? "API call" : reason
+            facts = Coord.json(["restart-facts", String(before.pid), why])
+                ?? ["time": ISO8601DateFormatter().string(from: Date()), "tab": before.name, "pid": Int(before.pid),
+                    "sid": String(before.sid.prefix(8)), "reason": why, "error": "coord restart-facts failed"]
+            // "/clear" typed behind Marko's own text does not clear: the guard of strategy_refresh.py decides, nothing is typed without it
+            guard Coord.run(["ready", String(before.pid), "30"], timeout: 45).0 == 0 else {
+                step("NOT CLEARED: the tab was not idle with an empty input box within 30 s, nothing typed"); return r
+            }
             let t = ITerm.type(tty, "/clear")
             step("/clear typed: \(t)")
             guard t == "ok" else { return r }
@@ -175,7 +190,13 @@ enum ClearAndRun {
                 usleep(500_000)
                 if let s = ClaudeSession.byPid(before.pid), !s.sid.isEmpty, s.sid != before.sid { sid = s.sid; seen = true; break }
             }
-            step(seen ? "new session \(sid.prefix(8))" : "no new session id within 20 s, going on")
+            guard seen else {
+                step("NOT CLEARED: no new session id within 20 s, the prompt was not typed")
+                AppDelegate.sh(NSHomeDirectory() + "/.local/bin/whatsapp",
+                               ["Coordinator: the tab \(before.name.isEmpty ? tty : before.name) did not clear. Look at it."], timeout: 30)
+                return r
+            }
+            step("new session \(sid.prefix(8))")
             usleep(1_000_000)                       // the fresh prompt box settles
         }
         let size0 = ClaudeSession.transcriptSize(sid)

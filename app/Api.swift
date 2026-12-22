@@ -2,6 +2,9 @@
 //   POST /type           {"tty": "/dev/ttys012", "text": "...", "enter": true}     -> {"ok": true, "result": "ok"}
 //   POST /enter          {"tty": "/dev/ttys012"}                                     -> Return alone
 //   POST /clear-and-run  {"tty": "/dev/ttys012", "prompt": "run", "clear": true}    -> {"ok": true, "steps": [...], "sid": "..."}
+//                        v7: waits up to 30 s for an idle tab with an empty input box; optional "reason" for the record
+//   POST /restart        {"pid": 123, "reason": "..."}   the Restart button of that tab; answers at once
+//   GET  /restarts       the last restarts, newest first (~/.mantra/workq/restarts.jsonl)
 //   GET  /state          what `coord --json` prints
 //   GET  /health         {"ok": true, "version": N}
 //   v5, the Delivery Board (127.0.0.1:8838), thin calls into the same `delivery` tool:
@@ -121,8 +124,15 @@ final class Api {
         case ("POST", "/clear-and-run"):
             guard ITerm.validTTY(tty) else { return (400, ["ok": false, "error": "tty like /dev/ttys012 needed"]) }
             let prompt = (r.json["prompt"] as? String) ?? "run"
-            let res = ClearAndRun.run(tty: tty, prompt: prompt, clear: (r.json["clear"] as? Bool) ?? true)
+            let res = ClearAndRun.run(tty: tty, prompt: prompt, clear: (r.json["clear"] as? Bool) ?? true,
+                                      reason: (r.json["reason"] as? String) ?? "")
             return (200, ["ok": res.ok, "steps": res.steps, "sid": res.newSid])
+        case ("GET", "/restarts"):
+            return (200, RestartLog.last())
+        case ("POST", "/restart"):
+            guard let pid = r.json["pid"] as? Int else { return (400, ["ok": false, "error": "pid needed"]) }
+            let ok = RestartJobs.shared.start(pid, reason: (r.json["reason"] as? String) ?? "API") { _ in }
+            return (ok ? 200 : 409, ["ok": ok, "result": ok ? "waiting for the idle tab" : "already waiting"])
         case ("GET", "/deliveries"):
             let (rc, out) = Api.delivery(["list", "--json"])
             if rc == 0, let j = try? JSONSerialization.jsonObject(with: Data(out.utf8)) { return (200, j) }
@@ -157,7 +167,7 @@ final class Api {
             DispatchQueue.main.async { BoardWindow.shared.show() }
             return (200, ["ok": true])
         default:
-            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run, GET /deliveries, POST /delivery/start|close|open, POST /board, GET /sessions, POST /pause|resume|reopen"])
+            return (404, ["ok": false, "error": "GET /health, GET /state, POST /type, POST /enter, POST /clear-and-run, POST /restart, GET /restarts, GET /deliveries, POST /delivery/start|close|open, POST /board, GET /sessions, POST /pause|resume|reopen"])
         }
     }
 
