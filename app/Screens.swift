@@ -11,12 +11,13 @@ enum Screens {
     /// screen; when its screen is gone it comes to the nearest one, fitted. Not saved: the middle of the built-in screen,
     /// fitted (lid closed: the first screen). `screens` as in NSScreen.screens.
     static func frame(_ f: NSRect, saved: Bool, on screens: [Screen]) -> NSRect {
-        let on = screens.first { $0.frame.contains(NSPoint(x: f.midX, y: f.midY)) }
-        guard let to = screens.first(where: { $0.builtIn }) ?? on ?? screens.first else { return f }
+        if saved && screens.contains(where: { $0.frame.intersects(f) }) { return f }
+        let near = screens.min { away(f, $0.frame) < away(f, $1.frame) }
+        guard let to = saved ? near : (screens.first { $0.builtIn } ?? screens.first) else { return f }
         let v = to.visible
         var r = f
         r.size.width = min(f.width, v.width); r.size.height = min(f.height, v.height)
-        if on?.frame != to.frame { r.origin = NSPoint(x: v.midX - r.width / 2, y: v.midY - r.height / 2) }
+        if !saved { r.origin = NSPoint(x: v.midX - r.width / 2, y: v.midY - r.height / 2) }
         r.origin.x = max(v.minX, min(v.maxX - r.width, r.origin.x))
         r.origin.y = max(v.minY, min(v.maxY - r.height, r.origin.y))
         return r
