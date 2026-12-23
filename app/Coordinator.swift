@@ -52,7 +52,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
 
     func show() {
         if win == nil { build() }
-        if let w = win { Screens.place(w) }             // v9: the MacBook Pro screen, never the BenQ
+        if let w = win { Screens.beforeShow(w) }        // v12: where he put it, it stays
         NSApp.activate(ignoringOtherApps: true)
         win?.makeKeyAndOrderFront(nil)
         reload()
@@ -137,6 +137,7 @@ final class CoordinatorWindow: NSObject, NSWindowDelegate {
         note.textColor = CoordinatorWindow.muted
         note.font = NSFont.systemFont(ofSize: 12)
         content.addSubview(note)
+        Screens.open(w, name: "Coordinator")            // v12: size and place remembered; last, so the views grow with it
         win = w
     }
 

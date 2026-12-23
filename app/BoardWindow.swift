@@ -14,7 +14,7 @@ final class BoardWindow: NSObject, NSWindowDelegate, WKNavigationDelegate {
 
     func show() {
         if win == nil { build() }
-        if let w = win { Screens.place(w) }             // v9: the MacBook Pro screen, never the BenQ
+        if let w = win { Screens.beforeShow(w) }        // v12: where he put it, it stays
         NSApp.activate(ignoringOtherApps: true)
         win?.makeKeyAndOrderFront(nil)
         if web?.url == nil { load() } else { web?.reload() }      // v6: each show gets the page as it is now
@@ -28,8 +28,7 @@ final class BoardWindow: NSObject, NSWindowDelegate, WKNavigationDelegate {
         w.backgroundColor = NSColor(red: 0x14 / 255, green: 0x12 / 255, blue: 0x10 / 255, alpha: 1)
         w.minSize = NSSize(width: 520, height: 360)
         w.delegate = self
-        if !w.setFrameUsingName("DeliveryBoard") { w.center() }
-        w.setFrameAutosaveName("DeliveryBoard")
+        Screens.open(w, name: "DeliveryBoard")
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()                       // localStorage kept between launches
         let v = WKWebView(frame: w.contentView!.bounds, configuration: cfg)
