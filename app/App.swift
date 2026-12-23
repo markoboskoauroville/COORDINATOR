@@ -8,11 +8,12 @@
 // running task, DELIVERY_BOARD_PRIVATE); v5: in its own bare window (BoardWindow.swift); right-click or Control/Option-click shows the menu (which also has 'Delivery Board').
 // v7: a row per tab (token bar, unread messages, Restart) and the record of restarts (Restarts.swift). v8: the button goes when its worker finishes its step.
 // v9: both windows open on the MacBook Pro screen (Screens.swift).
+// v10 (Marko 23.12.2026): only one of Vox to Txt, Wispr Flow, Speechify runs at a time (OneOfThree.swift).
 // No queue logic here: decisions stay in the Python engine (claude-code/tools/coord.py, smartzone_autoopener.py).
 import AppKit
 import ServiceManagement
 
-let VERSION = 9
+let VERSION = 10
 let APP_NAME = "Coordinator (Mantra)"
 
 enum Look {
@@ -120,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Api.shared.start()
         CoordinatorWindow.shared.pauseAll = { Sessions.shared.pauseAll() }      // v6: in process, no claudectl round trip
         Sessions.shared.start()
+        OneOfThree.start()
         check()
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.check() }
         Updater.checkAtStart()
@@ -168,6 +170,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(m, "Delivery Board (one tab per running task)", #selector(deliveryBoard), key: "d")
         add(m, "Open Coordinator…", #selector(open), key: "o")
         add(m, "Running sessions", #selector(runningSessions), key: "r")
+        // on is green, off is white (the menu is dark so that white can be read)
+        m.appearance = NSAppearance(named: .darkAqua)
+        let one = add(m, "Only one dictation app", #selector(toggleOne))
+        one.attributedTitle = NSAttributedString(string: "Only one dictation app: " + (OneOfThree.on ? "ON" : "OFF"), attributes: [
+            .foregroundColor: OneOfThree.on ? Look.green : NSColor.white, .font: NSFont.menuFont(ofSize: 0)])
         let li = add(m, "Start with the Mac", #selector(toggleLogin))
         li.state = Login.on ? .on : .off
         add(m, "API: 127.0.0.1:\(Api.port)  (type, clear-and-run, state)", nil)
@@ -215,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc func toggleOne() { OneOfThree.on.toggle() }
     @objc func toggleLogin() { Login.set(!Login.on); CoordinatorWindow.shared.refreshLogin() }
     @objc func update() { Updater.checkAtStart(delay: 0, manual: true) }
     @objc func quit() { NSApp.terminate(nil) }

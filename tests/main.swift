@@ -82,6 +82,14 @@ check("lid closed (no built-in screen): the window stays on the screen it is on"
 check("lid closed and its screen gone: it opens on the screen that is left",
       benq.visible.contains(Screens.frame(NSRect(x: 3000, y: 300, width: 940, height: 780), on: [benq])))
 
+let listed = OneOfThree.ids(OneOfThree.defaultList)
+check("the list names the three, comments are not apps", listed == ["com.mantra.voicetotext", "com.electron.wispr-flow", "com.cliffweitzman.speechifymacagent"])
+check("a fourth app is one more line", OneOfThree.ids(OneOfThree.defaultList + "\nx.y.z Fourth").count == 4)
+check("one alone is left alone", OneOfThree.losers([(1, "a", 10)]) == [])
+check("the newest started stays, the others go", OneOfThree.losers([(1, "a", 10), (2, "b", 30), (3, "c", 20)]) == [1, 3])
+check("in any order of the list", OneOfThree.losers([(2, "b", 30), (1, "a", 10)]) == [1])
+check("two processes of the same app are not fought over", OneOfThree.losers([(1, "a", 10), (2, "a", 30)]) == [])
+
 try? FileManager.default.removeItem(at: dir)
 print(failed == 0 ? "ALL GREEN" : "\(failed) FAILED")
 exit(failed == 0 ? 0 : 1)
