@@ -27,14 +27,23 @@ enum OneOfThree {
     static func ids(_ text: String) -> Set<String> {
         Set(text.split(whereSeparator: \.isNewline).compactMap { l in
             let w = l.split(whereSeparator: \.isWhitespace).first.map(String.init)
-            return w?.hasPrefix("#") == false ? w : nil
+            return w?.hasPrefix("#") == false && w != "together" ? w : nil
         })
     }
 
-    /// The processes to quit: all of every listed app except the one started last.
-    static func losers(_ alive: [(pid: Int32, id: String, started: Double)]) -> [Int32] {
+    /// v11: a line "together <id> <id>": these may live side by side (Vox writes it only while its English engine is Wispr Flow).
+    static func together(_ text: String) -> [Set<String>] {
+        text.split(whereSeparator: \.isNewline).compactMap { l in
+            let w = l.split(whereSeparator: \.isWhitespace).map(String.init)
+            return w.first == "together" && w.count > 2 ? Set(w.dropFirst()) : nil
+        }
+    }
+
+    /// The processes to quit: all of every listed app except the one started last (and those it may live together with).
+    static func losers(_ alive: [(pid: Int32, id: String, started: Double)], together: [Set<String>] = []) -> [Int32] {
         guard let winner = alive.max(by: { $0.started < $1.started }) else { return [] }
-        return alive.filter { $0.id != winner.id }.map(\.pid)
+        let friends = together.filter { $0.contains(winner.id) }.reduce(into: Set([winner.id])) { $0.formUnion($1) }
+        return alive.filter { !friends.contains($0.id) }.map(\.pid)
     }
 
     private static var watch: NSKeyValueObservation?
@@ -52,12 +61,12 @@ enum OneOfThree {
 
     static func enforce() {
         guard on else { return }
-        let listed = ids((try? String(contentsOfFile: listPath, encoding: .utf8)) ?? defaultList)
+        let text = (try? String(contentsOfFile: listPath, encoding: .utf8)) ?? defaultList, listed = ids(text)
         let apps = NSWorkspace.shared.runningApplications.filter {
             listed.contains($0.bundleIdentifier ?? "") && !$0.isTerminated && !quitting.contains($0.processIdentifier)
         }
         let alive = apps.map { (pid: $0.processIdentifier, id: $0.bundleIdentifier!, started: startTime($0.processIdentifier)) }
-        let out = losers(alive)
+        let out = losers(alive, together: together(text))
         guard !out.isEmpty, let winner = alive.max(by: { $0.started < $1.started }) else { return }
         let by = apps.first { $0.processIdentifier == winner.pid }?.localizedName ?? winner.id
         for a in apps where out.contains(a.processIdentifier) { quit(a, because: by) }
